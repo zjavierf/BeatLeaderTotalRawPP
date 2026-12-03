@@ -1,14 +1,14 @@
 // ==UserScript==
 // @name         BeatLeader Total Raw PP
 // @namespace    https://github.com/zjavierf/BeatLeaderTotalRawPP
-// @version      1.1.0
+// @version      1.2.0
 // @description  Displays total raw PP styled to match BeatLeader's PP palette under weighted PP.
 // @author       zjavierf
 // @license      MIT
 // @homepageURL  https://github.com/zjavierf/BeatLeaderTotalRawPP
 // @supportURL   https://github.com/zjavierf/BeatLeaderTotalRawPP/issues
-// @updateURL    https://raw.githubusercontent.com/zjavierf/BeatLeaderTotalRawPP/main/beatleader-total-raw-pp.user.js
-// @downloadURL  https://raw.githubusercontent.com/zjavierf/BeatLeaderTotalRawPP/main/beatleader-total-raw-pp.user.js
+// @updateURL    https://raw.githubusercontent.com/zjavierf/BeatLeaderTotalRawPP/main/BLTotalRawPP.user.js
+// @downloadURL  https://raw.githubusercontent.com/zjavierf/BeatLeaderTotalRawPP/main/BLTotalRawPP.user.js
 // @match        https://beatleader.com/u/*
 // @grant        GM_xmlhttpRequest
 // @connect      api.beatleader.xyz
@@ -19,7 +19,8 @@
 
   const BADGE_ID = 'tm-beatleader-total-raw-pp';
   const PAGE_SIZE = 100;
-  const INTER_PAGE_DELAY_MS = 300;
+  const CONCURRENCY = 4;
+  const INTER_BATCH_DELAY_MS = 100;
   const MAX_RETRIES = 4;
 
   const cache = new Map();
@@ -108,6 +109,31 @@
     throw new Error('Retry limit reached');
   }
 
+  function buildScoresUrl(playerId, page) {
+    return (
+      `https://api.beatleader.xyz/player/${encodeURIComponent(playerId)}/scores` +
+      `?sortBy=pp&order=desc&page=${page}&count=${PAGE_SIZE}`
+    );
+  }
+
+  function tallyScoresPage(scores) {
+    let pagePp = 0;
+    let pageCount = 0;
+    let hitZeroOrBelow = false;
+
+    for (const entry of scores) {
+      const rawPp = typeof entry?.pp === 'number' ? entry.pp : 0;
+      if (rawPp > 0) {
+        pagePp += rawPp;
+        pageCount += 1;
+      } else {
+        hitZeroOrBelow = true;
+      }
+    }
+
+    return { pagePp, pageCount, hitZeroOrBelow };
+  }
+
   async function fetchTotalRawPp(playerId, generation) {
     if (cache.has(playerId)) {
       return cache.get(playerId);
@@ -118,43 +144,71 @@
     }
 
     const task = (async () => {
-      let page = 1;
       let totalRawPp = 0;
       let rankedScoreCount = 0;
 
-      while (true) {
+      const firstData = await gmGetJsonWithRateLimit(buildScoresUrl(playerId, 1), generation);
+      const firstScores = Array.isArray(firstData?.data) ? firstData.data : [];
+
+      if (firstScores.length === 0) {
+        const emptyResult = { totalRawPp: 0, rankedScoreCount: 0 };
+        cache.set(playerId, emptyResult);
+        return emptyResult;
+      }
+
+      const firstTally = tallyScoresPage(firstScores);
+      totalRawPp += firstTally.pagePp;
+      rankedScoreCount += firstTally.pageCount;
+
+      const totalCount =
+        typeof firstData?.metadata?.total === 'number' ? firstData.metadata.total : null;
+      const knownTotalPages =
+        totalCount !== null ? Math.max(1, Math.ceil(totalCount / PAGE_SIZE)) : null;
+
+      let shouldStop =
+        firstTally.hitZeroOrBelow ||
+        firstScores.length < PAGE_SIZE ||
+        (knownTotalPages !== null && knownTotalPages <= 1);
+
+      let nextPage = 2;
+
+      while (!shouldStop) {
         if (generation !== navigationGeneration) {
           throw new Error('Navigation cancelled');
         }
 
-        const url =
-          `https://api.beatleader.xyz/player/${encodeURIComponent(playerId)}/scores` +
-          `?sortBy=pp&order=desc&page=${page}&count=${PAGE_SIZE}`;
-        const data = await gmGetJsonWithRateLimit(url, generation);
-        const scores = Array.isArray(data?.data) ? data.data : [];
+        await sleep(INTER_BATCH_DELAY_MS);
 
-        if (scores.length === 0) {
+        const batchPages = [];
+        for (let i = 0; i < CONCURRENCY; i++) {
+          if (knownTotalPages !== null && nextPage > knownTotalPages) break;
+          batchPages.push(nextPage++);
+        }
+
+        if (batchPages.length === 0) {
           break;
         }
 
-        for (const entry of scores) {
-          const rawPp = typeof entry?.pp === 'number' ? entry.pp : 0;
-          if (rawPp > 0) {
-            totalRawPp += rawPp;
-            rankedScoreCount += 1;
+        const batchResults = await Promise.all(
+          batchPages.map((p) => gmGetJsonWithRateLimit(buildScoresUrl(playerId, p), generation))
+        );
+
+        for (const pageData of batchResults) {
+          const scores = Array.isArray(pageData?.data) ? pageData.data : [];
+          if (scores.length === 0) {
+            shouldStop = true;
+            break;
+          }
+
+          const tally = tallyScoresPage(scores);
+          totalRawPp += tally.pagePp;
+          rankedScoreCount += tally.pageCount;
+
+          if (tally.hitZeroOrBelow || scores.length < PAGE_SIZE) {
+            shouldStop = true;
+            break;
           }
         }
-
-        const totalCount = data?.metadata?.total;
-        if (typeof totalCount === 'number' && page * PAGE_SIZE >= totalCount) {
-          break;
-        }
-        if (scores.length < PAGE_SIZE) {
-          break;
-        }
-
-        page += 1;
-        await sleep(INTER_PAGE_DELAY_MS);
       }
 
       const result = {
