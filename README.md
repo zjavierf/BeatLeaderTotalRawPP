@@ -4,7 +4,8 @@ Displays your total RAW pp underneath your weighted pp.
 
 # Preview
 
-<img width="380" height="178" alt="image" src="https://github.com/user-attachments/assets/5ed8648b-e4c7-4dae-ad76-c5458ad9b79f" />
+<img width="663" height="219" alt="image" src="https://github.com/user-attachments/assets/846012fd-a075-493a-9c87-bf56a9f8dd80" />
+
 
 # Installation
 
