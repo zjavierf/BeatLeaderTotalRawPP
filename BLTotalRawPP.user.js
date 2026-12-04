@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         BeatLeader Total Raw PP
 // @namespace    https://github.com/zjavierf/BeatLeaderTotalRawPP
-// @version      1.2.0
-// @description  Displays total raw PP styled to match BeatLeader's PP palette under weighted PP.
+// @version      1.3.0
+// @description  Displays total raw PP styled to match BeatLeader's PP palette above weighted PP.
 // @author       zjavierf
 // @license      MIT
 // @homepageURL  https://github.com/zjavierf/BeatLeaderTotalRawPP
@@ -257,19 +257,32 @@
 
   function alignBadgeToAnchor(badge, anchor) {
     const parent = badge.parentElement;
-    if (!parent || !anchor) return;
+    if (!parent || !anchor || !badge.isConnected) return;
 
     badge.style.transform = 'none';
+    badge.style.marginLeft = '0';
+    badge.style.marginRight = '0';
+    badge.style.marginTop = '0';
+    badge.style.marginBottom = '4px';
+
+    const parentStyle = window.getComputedStyle(parent);
+    const isFlexOrGrid =
+      parentStyle.display.includes('flex') || parentStyle.display.includes('grid');
+
+    if (isFlexOrGrid) {
+      badge.style.alignSelf = 'flex-start';
+    } else {
+      badge.style.alignSelf = 'auto';
+    }
+
     const anchorRect = anchor.getBoundingClientRect();
-    const parentRect = parent.getBoundingClientRect();
     const badgeRect = badge.getBoundingClientRect();
 
-    const anchorCenterX = anchorRect.left + anchorRect.width / 2;
-    const currentBadgeCenterX = badgeRect.left + badgeRect.width / 2;
-    const deltaX = anchorCenterX - currentBadgeCenterX;
-
-    if (parentRect.width > 0 && Number.isFinite(deltaX)) {
-      badge.style.transform = `translateX(${Math.round(deltaX)}px)`;
+    if (anchorRect.width > 0 && badgeRect.width > 0) {
+      const deltaLeft = anchorRect.left - badgeRect.left;
+      if (Number.isFinite(deltaLeft) && Math.abs(deltaLeft) >= 1) {
+        badge.style.transform = `translateX(${Math.round(deltaLeft)}px)`;
+      }
     }
   }
 
@@ -284,7 +297,9 @@
       badge.style.alignItems = 'center';
       badge.style.justifyContent = 'center';
       badge.style.width = 'fit-content';
-      badge.style.margin = '4px 0 0 0';
+      badge.style.maxWidth = '100%';
+      badge.style.boxSizing = 'border-box';
+      badge.style.margin = '0 0 4px 0';
       badge.style.padding = '3px 9px';
       badge.style.borderRadius = '6px';
       badge.style.fontSize = '0.8em';
@@ -310,8 +325,8 @@
     badge.style.cursor = options.onRetry ? 'pointer' : 'default';
     badge.onclick = options.onRetry || null;
 
-    if (anchor.nextSibling !== badge) {
-      anchor.insertAdjacentElement('afterend', badge);
+    if (anchor.previousElementSibling !== badge) {
+      anchor.insertAdjacentElement('beforebegin', badge);
     }
 
     requestAnimationFrame(() => {
