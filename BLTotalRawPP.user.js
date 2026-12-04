@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BeatLeader Total Raw PP
 // @namespace    https://github.com/zjavierf/BeatLeaderTotalRawPP
-// @version      1.3.0
+// @version      1.4.0
 // @description  Displays total raw PP styled to match BeatLeader's PP palette above weighted PP.
 // @author       zjavierf
 // @license      MIT
@@ -227,20 +227,15 @@
     }
   }
 
-  function findWeightedPpAnchor() {
-    const candidates = Array.from(document.querySelectorAll('div, span, button'));
-    for (const el of candidates) {
-      if (el.id === BADGE_ID || el.closest(`#${BADGE_ID}`)) continue;
-      if (el.children.length > 2) continue;
+  function findPpContainer() {
+    const direct = document.querySelector('.pp-and-platform .pp-container');
+    if (direct) return direct;
 
-      const text = (el.textContent || '').trim();
-      if (/^[\d,]+\.\d{2}\s*pp$/i.test(text)) {
-        const rect = el.getBoundingClientRect();
-        if (rect.width > 40 && rect.height > 18) {
-          return el;
-        }
-      }
+    const valueEl = document.querySelector('.pp-and-platform .pp .value');
+    if (valueEl) {
+      return valueEl.closest('.pp-container') || valueEl.closest('.pp')?.parentElement || null;
     }
+
     return null;
   }
 
@@ -255,38 +250,7 @@
     }
   }
 
-  function alignBadgeToAnchor(badge, anchor) {
-    const parent = badge.parentElement;
-    if (!parent || !anchor || !badge.isConnected) return;
-
-    badge.style.transform = 'none';
-    badge.style.marginLeft = '0';
-    badge.style.marginRight = '0';
-    badge.style.marginTop = '0';
-    badge.style.marginBottom = '4px';
-
-    const parentStyle = window.getComputedStyle(parent);
-    const isFlexOrGrid =
-      parentStyle.display.includes('flex') || parentStyle.display.includes('grid');
-
-    if (isFlexOrGrid) {
-      badge.style.alignSelf = 'flex-start';
-    } else {
-      badge.style.alignSelf = 'auto';
-    }
-
-    const anchorRect = anchor.getBoundingClientRect();
-    const badgeRect = badge.getBoundingClientRect();
-
-    if (anchorRect.width > 0 && badgeRect.width > 0) {
-      const deltaLeft = anchorRect.left - badgeRect.left;
-      if (Number.isFinite(deltaLeft) && Math.abs(deltaLeft) >= 1) {
-        badge.style.transform = `translateX(${Math.round(deltaLeft)}px)`;
-      }
-    }
-  }
-
-  function renderBadge(anchor, contentText, titleText, options = {}) {
+  function renderBadge(ppContainer, contentText, titleText, options = {}) {
     const existingList = Array.from(document.querySelectorAll(`#${BADGE_ID}`));
     let badge = existingList[0] || null;
 
@@ -296,8 +260,9 @@
       badge.style.display = 'inline-flex';
       badge.style.alignItems = 'center';
       badge.style.justifyContent = 'center';
+      badge.style.flexShrink = '0';
       badge.style.width = 'fit-content';
-      badge.style.maxWidth = '100%';
+      badge.style.whiteSpace = 'nowrap';
       badge.style.boxSizing = 'border-box';
       badge.style.margin = '0 0 4px 0';
       badge.style.padding = '3px 9px';
@@ -306,7 +271,7 @@
       badge.style.fontWeight = '600';
       badge.style.letterSpacing = '0.01em';
       badge.style.textAlign = 'center';
-      badge.style.willChange = 'transform';
+      badge.style.lineHeight = '1.2';
     }
 
     if (existingList.length > 1) {
@@ -325,16 +290,16 @@
     badge.style.cursor = options.onRetry ? 'pointer' : 'default';
     badge.onclick = options.onRetry || null;
 
-    if (anchor.previousElementSibling !== badge) {
-      anchor.insertAdjacentElement('beforebegin', badge);
+    const parent = ppContainer.parentElement;
+    if (parent && parent.classList.contains('pp-and-platform')) {
+      parent.style.display = 'flex';
+      parent.style.flexDirection = 'column';
+      parent.style.alignItems = 'flex-start';
     }
 
-    requestAnimationFrame(() => {
-      const currentAnchor = findWeightedPpAnchor();
-      if (currentAnchor && badge.isConnected) {
-        alignBadgeToAnchor(badge, currentAnchor);
-      }
-    });
+    if (ppContainer.previousElementSibling !== badge) {
+      ppContainer.insertAdjacentElement('beforebegin', badge);
+    }
   }
 
   async function syncProfileRawPp() {
@@ -358,23 +323,23 @@
       }
 
       const generation = navigationGeneration;
-      const anchor = findWeightedPpAnchor();
-      if (!anchor) return;
+      const container = findPpContainer();
+      if (!container) return;
 
       if (!document.getElementById(BADGE_ID)) {
-        renderBadge(anchor, 'Raw PP: ...', 'Calculating total raw PP from BeatLeader API');
+        renderBadge(container, 'Raw PP: ...', 'Calculating total raw PP from BeatLeader API');
       }
 
       try {
         const { totalRawPp, rankedScoreCount } = await fetchTotalRawPp(playerId, generation);
-        const currentAnchor = findWeightedPpAnchor();
-        if (!currentAnchor || getPlayerIdFromUrl() !== playerId || generation !== navigationGeneration) {
+        const currentContainer = findPpContainer();
+        if (!currentContainer || getPlayerIdFromUrl() !== playerId || generation !== navigationGeneration) {
           return;
         }
 
         if (rankedScoreCount === 0) {
           renderBadge(
-            currentAnchor,
+            currentContainer,
             'Raw: 0.00pp',
             'No ranked scores with PP found on this profile'
           );
@@ -382,7 +347,7 @@
         }
 
         renderBadge(
-          currentAnchor,
+          currentContainer,
           `Raw: ${totalRawPp.toLocaleString(undefined, {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
@@ -391,20 +356,20 @@
         );
       } catch (err) {
         if (String(err?.message || '') === 'Navigation cancelled') return;
-        const currentAnchor = findWeightedPpAnchor();
-        if (!currentAnchor || getPlayerIdFromUrl() !== playerId || generation !== navigationGeneration) {
+        const currentContainer = findPpContainer();
+        if (!currentContainer || getPlayerIdFromUrl() !== playerId || generation !== navigationGeneration) {
           return;
         }
 
         renderBadge(
-          currentAnchor,
+          currentContainer,
           'Raw PP: N/A',
           'Could not load raw PP right now. Click to retry.',
           {
             isError: true,
             onRetry: () => {
               cache.delete(playerId);
-              renderBadge(currentAnchor, 'Raw PP: ...', 'Retrying BeatLeader API request');
+              renderBadge(currentContainer, 'Raw PP: ...', 'Retrying BeatLeader API request');
               syncProfileRawPp();
             }
           }
@@ -445,14 +410,6 @@
   }
 
   hookHistoryNavigation();
-
-  window.addEventListener('resize', () => {
-    const badge = document.getElementById(BADGE_ID);
-    const anchor = findWeightedPpAnchor();
-    if (badge && anchor) {
-      alignBadgeToAnchor(badge, anchor);
-    }
-  });
 
   const observer = new MutationObserver(() => {
     const badgeCount = document.querySelectorAll(`#${BADGE_ID}`).length;
