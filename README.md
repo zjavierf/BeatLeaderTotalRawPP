@@ -15,8 +15,6 @@ Displays your total RAW pp underneath your weighted pp.
 
 # Notes
 
-- If you have a lot of ranked scores, it can take a few seconds to load the first time because it paces requests so it doesn't spam BeatLeader's API. After that it stays cached while the tab is open.
-
 - Sums raw PP from ranked scores on BeatLeader's default (`General`) leaderboard feed; hover the badge to see how many ranked PP scores were counted, or click it if it shows `N/A` to retry.
 - Only reads public profile/score data through BeatLeaders API and doesn't touch your account or sensitive info.
 
